@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#111">
+<title>Calculadora Shopper</title>
+<style>
+  :root { --o:#ee7d30; --bg:#111; --card:#1c1c1c; --t:#f5f5f5; --m:#9a9a9a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--t); padding:16px; max-width:480px; margin:auto; }
+  h1 { color:var(--o); font-size:1.4rem; margin:4px 0 12px; }
+  .card { background:var(--card); border-radius:16px; padding:16px; margin-bottom:14px; }
+  label { display:block; font-size:.9rem; color:var(--m); margin:10px 0 4px; }
+  input { width:100%; font-size:1.6rem; padding:12px; border-radius:12px; border:2px solid #333; background:#0c0c0c; color:var(--t); }
+  input:focus { outline:none; border-color:var(--o); }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  button { font-size:1rem; padding:14px; border-radius:12px; border:0; background:var(--o); color:#111; font-weight:700; width:100%; margin-top:10px; }
+  button.sec { background:#2a2a2a; color:var(--t); }
+  .total { font-size:2.6rem; font-weight:800; color:var(--o); text-align:center; margin:6px 0; }
+  .sub { text-align:center; color:var(--m); font-size:.95rem; }
+  .det { font-size:.95rem; line-height:1.7; margin-top:8px; }
+  .det span { float:right; }
+  .hist div { border-bottom:1px solid #2a2a2a; padding:8px 0; font-size:.9rem; }
+  .hist b { color:var(--o); float:right; }
+  small { color:var(--m); }
+  .tabs { display:flex; gap:8px; } .tabs button { margin-top:0; }
+</style>
+</head>
+<body>
+<h1>🦊 Calculadora Shopper</h1>
+
+<div class="card">
+  <div id="pedidos"></div>
+  <button class="sec" onclick="agregar()">➕ Agregar otro pedido</button>
+  <a id="maps" target="_blank" rel="noopener"><button class="sec" type="button">🗺️ Ver ruta con todas las entregas</button></a>
+  <label>Kilómetros totales del viaje</label>
+  <input id="km" type="number" inputmode="decimal" placeholder="0" oninput="calc()">
+  <small>Sale desde Líder Av. Ricardo Vicuña, Los Ángeles. Maps arma la ruta pasando por todas las direcciones en orden. Anota el total de km arriba (si te pagan ida y vuelta, multiplícalos por 2).</small>
+</div>
+
+<div class="card">
+  <div class="total" id="total">$0</div>
+  <div class="sub">Bruto · Líquido aprox: <b id="liq">$0</b></div>
+  <div class="det" id="det"></div>
+  <label>Minutos que te tomó (opcional, para ver $/hora)</label>
+  <input id="min" type="number" inputmode="numeric" placeholder="0" oninput="calc()">
+  <div class="sub" id="hora"></div>
+  <button onclick="guardar()">💾 Guardar viaje</button>
+</div>
+
+<div class="card">
+  <div class="row" style="align-items:center"><b>Historial</b><input id="dia" type="date" style="font-size:1rem;padding:8px" onchange="hist()"></div>
+  <div class="total" id="diaTot" style="font-size:2rem">$0</div><div class="sub" id="hoyRes"></div>
+  <div class="hist" id="hist"></div>
+  <button class="sec" onclick="borrarHoy()">Borrar viajes de este día</button>
+</div>
+
+<div class="card">
+  <b>Resumen semanal</b> <small id="semRango"></small>
+  <div class="total" id="semTot" style="font-size:2rem">$0</div><div class="sub" id="semRes"></div>
+  <div class="hist" id="sem"></div>
+</div>
+
+<div class="card"><small>
+  Tarifa: $61 por SKU · $246 por km + valor base por tramo de SKU.<br>
+  Líquido = bruto − retención boleta de honorarios (15,25% en 2026, editable abajo).<br>
+  <label>% retención</label><input id="ret" type="number" inputmode="decimal" value="15.25" oninput="calc();hist()">
+</small></div>
+
+<script>
+const SKU=61, KM=246;
+const TRAMOS=[[10,2645],[30,3052],[50,4070],[70,5088],[90,7123],[125,8141],[150,9158],[Infinity,10176]];
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const clp=n=>'$'+Math.round(n).toLocaleString('es-CL');
+function base(s){ if(!s) return 0; return TRAMOS.find(t=>s<=t[0])[1]; }
+let peds=[{s:'',a:false,d:''}];
+function render(){
+  $('pedidos').innerHTML=peds.map((p,i)=>`<div style="border-left:3px solid var(--o);padding-left:10px;margin-top:12px">
+   <div class="row" style="align-items:center"><b>Pedido ${i+1}</b>${peds.length>1?`<button class="sec" style="width:auto;margin:0;padding:8px 12px" onclick="quitar(${i})">Quitar</button>`:''}</div>
+   <label>Productos (SKU)</label><input type="number" inputmode="numeric" placeholder="0" value="${esc(p.s)}" oninput="peds[${i}].s=this.value;calc()">
+   <label style="color:var(--t);font-size:1rem"><input type="checkbox" ${p.a?'checked':''} style="width:22px;height:22px;vertical-align:middle" onchange="peds[${i}].a=this.checked;calc()"> Ya venía armado (solo pago envío)</label>
+   <label>Dirección de entrega</label><input type="text" placeholder="Ej: Colo Colo 450" style="font-size:1.1rem" value="${esc(p.d)}" oninput="peds[${i}].d=this.value;ruta()">
+  </div>`).join(''); ruta(); calc();
+}
+function agregar(){ peds.push({s:'',a:false,d:''}); render(); }
+function quitar(i){ peds.splice(i,1); render(); }
+
+function calc(){
+  const skus=peds.map(p=>+p.s||0);
+  const km=+$('km').value||0;
+  let tot=0, d='';
+  const arm=peds.map(p=>p.a);
+  skus.forEach((s,i)=>{ if(arm[i]){ d+=`Pedido ${i+1}: ya armado (sin base ni SKU)<span>$0</span><br>`; return; }
+    const b=base(s); tot+=b+s*SKU;
+    d+=`Base pedido ${i+1} (${s} SKU)<span>${clp(b)}</span><br>SKU ${s} × $61<span>${clp(s*SKU)}</span><br>`; });
+  tot+=km*KM; d+=`Km ${km} × $246<span>${clp(km*KM)}</span>`;
+  const ret=(+$('ret').value||0)/100;
+  $('total').textContent=clp(tot); $('liq').textContent=clp(tot*(1-ret)); $('det').innerHTML=d;
+  const m=+$('min').value; $('hora').textContent=m?`≈ ${clp(tot/m*60)} brutos por hora`:'';
+  return {skus,arm,km,tot,min:m||0,dir:peds.map(p=>p.d.trim()).filter(Boolean).join(' / ')};
+}
+
+// --- Historial (se guarda en el teléfono) ---
+const hoy=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const diaSel=()=>$('dia').value||hoy();
+const load=()=>JSON.parse(localStorage.getItem('viajes')||'[]');
+function guardar(){
+  const r=calc(); if(!r.tot) return;
+  const v=load(); v.push({...r,f:hoy(),h:new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})});
+  localStorage.setItem('viajes',JSON.stringify(v));
+  peds=[{s:'',a:false,d:''}]; $('km').value=''; $('min').value=''; render(); hist();
+}
+let armadoBorrar=false;
+function borrarHoy(){ const b=event.target; if(!armadoBorrar){ armadoBorrar=true; b.textContent='Toca otra vez para confirmar'; setTimeout(()=>{armadoBorrar=false;b.textContent='Borrar viajes de este día';},3000); return; }
+  armadoBorrar=false; b.textContent='Borrar viajes de este día'; { localStorage.setItem('viajes',JSON.stringify(load().filter(v=>v.f!=diaSel()))); hist(); } }
+const fmt=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function semana(){
+  const [y,mo,da]=diaSel().split('-').map(Number); const d=new Date(y,mo-1,da);
+  const lun=new Date(y,mo-1,da-((d.getDay()+6)%7)); const all=load(); const ret=(+$('ret').value||0)/100;
+  const N=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']; let T=0,V=0,M=0,rows='';
+  for(let i=0;i<7;i++){ const x=new Date(lun.getFullYear(),lun.getMonth(),lun.getDate()+i), f=fmt(x);
+    const v=all.filter(z=>z.f==f), t=v.reduce((a,z)=>a+z.tot,0); T+=t; V+=v.length; M+=v.reduce((a,z)=>a+z.min,0);
+    rows+=`<div${f==diaSel()?' style="color:var(--o)"':''}>${N[i]} ${x.getDate()}/${x.getMonth()+1} · ${v.length} viajes <b>${clp(t)}</b></div>`; }
+  const dom=new Date(lun.getFullYear(),lun.getMonth(),lun.getDate()+6);
+  $('semRango').textContent=`${lun.getDate()}/${lun.getMonth()+1} al ${dom.getDate()}/${dom.getMonth()+1}`;
+  $('semTot').textContent=clp(T)+' bruto';
+  $('semRes').textContent=`${V} viajes · ${clp(T*(1-ret))} líquido`+(M?` · ${clp(T/M*60)}/h`:'');
+  $('sem').innerHTML=rows;
+}
+function hist(){ semana();
+  const v=load().filter(x=>x.f==diaSel()); const ret=(+$('ret').value||0)/100;
+  const t=v.reduce((a,x)=>a+x.tot,0), m=v.reduce((a,x)=>a+x.min,0);
+  $('diaTot').textContent=clp(t)+' bruto'; $('hoyRes').textContent=`${v.length} viajes · ${clp(t*(1-ret))} líquido`+(m?` · ${clp(t/m*60)}/h`:'');
+  $('hist').innerHTML=v.map(x=>`<div>${x.h} · ${x.skus.map((k,i)=>x.arm&&x.arm[i]?'armado':k).join('+')} SKU (${x.skus.length} ped.) · ${x.km} km${x.dir?' · '+esc(x.dir):''} <b>${clp(x.tot)}</b></div>`).reverse().join('');
+}
+
+const ORIGEN='Líder Avenida Ricardo Vicuña, Los Ángeles, Biobío, Chile';
+function ruta(){ const ds=peds.map(p=>p.d.trim()).filter(Boolean).map(d=>d+', Los Ángeles, Chile');
+  let u='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+encodeURIComponent(ORIGEN);
+  if(ds.length) u+='&destination='+encodeURIComponent(ds[ds.length-1]);
+  if(ds.length>1) u+='&waypoints='+encodeURIComponent(ds.slice(0,-1).join('|'));
+  $('maps').href=u; }
+$('dia').value=hoy(); render(); hist();
+</script>
+</body>
+</html>

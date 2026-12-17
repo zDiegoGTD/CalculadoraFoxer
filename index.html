@@ -92,7 +92,7 @@ const ret=()=>(+$('ret').value||0)/100;
 const ls={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 // Ubicación aproximada del Líder Av. Ricardo Vicuña; se fija exacta con el GPS una vez
-const TIENDA_DEF={lat:-37.4655,lon:-72.3460};
+const TIENDA_DEF={lat:-37.4736,lon:-72.3492};
 const tienda=()=>ls.get('tienda',TIENDA_DEF);
 
 let peds=[{s:'',a:false,d:''}], tramos=[];
@@ -114,13 +114,13 @@ $('pedidos').addEventListener('click',e=>{const q=e.target.dataset.q;if(q!=null)
 window.agregar=()=>{peds.push({s:'',a:false,d:''});tramos=[];render();};
 
 // --- Direcciones -> coordenadas -> km por calle (OpenStreetMap + OSRM) ---
-const cacheGeo=ls.get('geo',{});
+const cacheGeo=ls.get('geo2',{});
 async function geo(dir){
   const k=dir.toLowerCase().trim(); if(cacheGeo[k]) return cacheGeo[k];
-  const q=new URLSearchParams({q:dir+', Los Ángeles, Biobío, Chile',format:'json',limit:'1',countrycodes:'cl',viewbox:'-72.45,-37.40,-72.25,-37.55',bounded:'1'});
+  const q=new URLSearchParams({q:dir+', Los Ángeles, Biobío, Chile',format:'json',limit:'1',addressdetails:'1',countrycodes:'cl',viewbox:'-72.45,-37.40,-72.25,-37.55',bounded:'1'});
   const r=await fetch('https://nominatim.openstreetmap.org/search?'+q); const j=await r.json();
   if(!j.length) throw new Error('No encontré "'+dir+'". Prueba con calle y número, sin abreviar.');
-  const p={lat:+j[0].lat,lon:+j[0].lon}; cacheGeo[k]=p; ls.set('geo',cacheGeo); return p;
+  const p={lat:+j[0].lat,lon:+j[0].lon,aprox:!j[0].address?.house_number}; cacheGeo[k]=p; ls.set('geo2',cacheGeo); return p;
 }
 async function ruta(pts){
   const c=pts.map(p=>p.lon+','+p.lat).join(';');
@@ -139,7 +139,9 @@ window.calcular=async()=>{
     if(v){ all.push(tienda()); nom.push('Líder'); }
     const legs=await ruta(all);
     tramos=legs.map((km,i)=>({de:nom[i],a:nom[i+1],km}));
-    kmManual=false; msg(''); mostrar();
+    kmManual=false; mostrar();
+    const ap=dirs.filter((d,i)=>pts[i].aprox);
+    msg(ap.length?'Ubicación aproximada (no encontré el número exacto): '+ap.join(', ')+'. Revisa los km y corrígelos si hace falta.':'',ap.length>0);
   }catch(e){ msg((e.message||'Sin conexión.')+' Puedes escribir los km a mano.',true); }
 };
 

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111">
+<title>Calculadora Shopper</title>
+<style>
+  :root { --o:#ee7d30; --bg:#111; --card:#1c1c1c; --t:#f5f5f5; --m:#9a9a9a; --g:#3ccf8e; }
+  * { box-sizing:border-box; }
+  body { margin:0 auto; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--t); padding:16px; max-width:480px; }
+  h1 { color:var(--o); font-size:1.4rem; margin:4px 0 12px; }
+  h2 { font-size:1.1rem; margin:0 0 8px; }
+  .card { background:var(--card); border-radius:16px; padding:16px; margin-bottom:14px; }
+  label { display:block; font-size:.9rem; color:var(--m); margin:10px 0 4px; }
+  input { width:100%; font-size:1.3rem; padding:12px; border-radius:12px; border:2px solid #333; background:#0c0c0c; color:var(--t); }
+  input:focus { outline:none; border-color:var(--o); }
+  .row { display:flex; gap:10px; align-items:center; } .row > * { flex:1; }
+  button { font-size:1rem; padding:14px; border-radius:12px; border:0; background:var(--o); color:#111; font-weight:700; width:100%; margin-top:10px; cursor:pointer; }
+  button.sec { background:#2a2a2a; color:var(--t); }
+  button.mini { width:auto; flex:none; margin:0; padding:8px 12px; }
+  .ped { border-left:3px solid var(--o); padding-left:10px; margin-top:14px; }
+  .chk { color:var(--t); font-size:1rem; display:flex; gap:8px; align-items:center; }
+  .chk input { width:22px; height:22px; flex:none; }
+  .total { font-size:2.6rem; font-weight:800; color:var(--o); text-align:center; margin:6px 0; }
+  .sub { text-align:center; color:var(--m); font-size:.95rem; }
+  .det { font-size:.92rem; line-height:1.8; margin-top:10px; }
+  .det div, .list div { display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #262626; padding:6px 0; }
+  .list div { font-size:.92rem; }
+  .list b, .det span:last-child { color:var(--o); white-space:nowrap; }
+  .pay b { color:var(--g); }
+  small, .msg { color:var(--m); font-size:.85rem; }
+  .msg.err { color:#ff7b7b; }
+</style>
+</head>
+<body>
+<h1>🦊 Calculadora Shopper</h1>
+
+<div class="card">
+  <h2>Pedidos de este viaje</h2>
+  <div id="pedidos"></div>
+  <button class="sec" onclick="agregar()">➕ Agregar otro pedido</button>
+  <label class="chk"><input id="vuelta" type="checkbox" checked onchange="calcular()"> Contar la vuelta al Líder</label>
+  <button onclick="calcular()">🧮 Calcular ganancia</button>
+  <div class="msg" id="msg"></div>
+</div>
+
+<div class="card">
+  <div class="total" id="total">$0</div>
+  <div class="sub">bruto · te llega aprox. <b id="liq">$0</b></div>
+  <div class="det" id="det"></div>
+  <label>Km (se calcula solo; corrígelo si Foxer marca otro)</label>
+  <input id="km" type="number" inputmode="decimal" placeholder="0" oninput="kmManual=true;mostrar()">
+  <button onclick="guardar()">💾 Guardar viaje</button>
+</div>
+
+<div class="card">
+  <h2>¿Cuándo y cuánto me pagan?</h2>
+  <small>Sábado y domingo → miércoles siguiente. Lunes a viernes → 5º día hábil del mes siguiente. Montos líquidos (ya con la retención).</small>
+  <div class="list pay" id="pagos"></div>
+</div>
+
+<div class="card">
+  <div class="row"><h2>Historial</h2><input id="dia" type="date" style="font-size:1rem;padding:8px" onchange="hist()"></div>
+  <div class="total" id="diaTot" style="font-size:2rem">$0</div><div class="sub" id="diaRes"></div>
+  <div class="list" id="hist"></div>
+  <button class="sec" id="borrar" onclick="borrarDia()">Borrar viajes de este día</button>
+</div>
+
+<div class="card">
+  <h2>Semana</h2><small id="semRango"></small>
+  <div class="total" id="semTot" style="font-size:2rem">$0</div><div class="sub" id="semRes"></div>
+  <div class="list" id="sem"></div>
+</div>
+
+<div class="card"><small>
+  Punto de partida: <b>Líder Av. Ricardo Vicuña</b>.<span id="tiendaInfo"></span>
+  <button class="sec" onclick="guardarTienda()">📍 Estoy en el Líder: guardar ubicación exacta</button>
+  <br>Tarifa: $61 por SKU · $246 por km + valor base por tramo de SKU. Pedido ya armado = solo envío.
+  <label>% retención boleta de honorarios</label><input id="ret" type="number" inputmode="decimal" value="15.25" oninput="mostrar();hist()">
+</small></div>
+
+<script>
+{
+const SKU=61, KM=246;
+const TRAMOS=[[10,2645],[30,3052],[50,4070],[70,5088],[90,7123],[125,8141],[150,9158],[Infinity,10176]];
+const $=id=>document.getElementById(id);
+const clp=n=>'$'+Math.round(n).toLocaleString('es-CL');
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const base=s=>s?TRAMOS.find(t=>s<=t[0])[1]:0;
+const ret=()=>(+$('ret').value||0)/100;
+const ls={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+// Ubicación aproximada del Líder Av. Ricardo Vicuña; se fija exacta con el GPS una vez
+const TIENDA_DEF={lat:-37.4655,lon:-72.3460};
+const tienda=()=>ls.get('tienda',TIENDA_DEF);
+
+let peds=[{s:'',a:false,d:''}], tramos=[];
+window.kmManual=false;
+
+function render(){
+  $('pedidos').innerHTML=peds.map((p,i)=>`<div class="ped">
+   <div class="row"><b>Pedido ${i+1}</b>${peds.length>1?`<button class="sec mini" data-q="${i}">Quitar</button>`:''}</div>
+   <label>Dirección de entrega</label><input type="text" data-i="${i}" data-k="d" placeholder="Ej: Colo Colo 450" value="${esc(p.d)}">
+   <label>Productos (SKU)</label><input type="number" inputmode="numeric" data-i="${i}" data-k="s" placeholder="0" value="${esc(p.s)}">
+   <label class="chk"><input type="checkbox" data-i="${i}" data-k="a" ${p.a?'checked':''}> Ya venía armado (solo pago envío)</label>
+  </div>`).join('');
+  mostrar();
+}
+const onPed=e=>{const t=e.target,i=t.dataset.i;if(i==null)return;
+  peds[i][t.dataset.k]=t.type=='checkbox'?t.checked:t.value; if(t.dataset.k=='d'){tramos=[];kmManual=false;} mostrar();};
+$('pedidos').addEventListener('input',onPed); $('pedidos').addEventListener('change',onPed);
+$('pedidos').addEventListener('click',e=>{const q=e.target.dataset.q;if(q!=null){peds.splice(q,1);tramos=[];kmManual=false;render();}});
+window.agregar=()=>{peds.push({s:'',a:false,d:''});tramos=[];render();};
+
+// --- Direcciones -> coordenadas -> km por calle (OpenStreetMap + OSRM) ---
+const cacheGeo=ls.get('geo',{});
+async function geo(dir){
+  const k=dir.toLowerCase().trim(); if(cacheGeo[k]) return cacheGeo[k];
+  const q=new URLSearchParams({q:dir+', Los Ángeles, Biobío, Chile',format:'json',limit:'1',countrycodes:'cl',viewbox:'-72.45,-37.40,-72.25,-37.55',bounded:'1'});
+  const r=await fetch('https://nominatim.openstreetmap.org/search?'+q); const j=await r.json();
+  if(!j.length) throw new Error('No encontré "'+dir+'". Prueba con calle y número, sin abreviar.');
+  const p={lat:+j[0].lat,lon:+j[0].lon}; cacheGeo[k]=p; ls.set('geo',cacheGeo); return p;
+}
+async function ruta(pts){
+  const c=pts.map(p=>p.lon+','+p.lat).join(';');
+  const r=await fetch('https://router.project-osrm.org/route/v1/driving/'+c+'?overview=false'); const j=await r.json();
+  if(j.code!='Ok') throw new Error('No pude calcular la ruta.');
+  return j.routes[0].legs.map(l=>l.distance/1000);
+}
+const msg=(t,err)=>{$('msg').textContent=t;$('msg').className='msg'+(err?' err':'');};
+window.calcular=async()=>{
+  const dirs=peds.map(p=>p.d.trim());
+  if(dirs.some(d=>!d)){ mostrar(); return msg('Escribe la dirección de cada pedido para calcular los km.',true); }
+  msg('Calculando ruta…');
+  try{
+    const pts=[]; for(const d of dirs) pts.push(await geo(d));
+    const v=$('vuelta').checked, all=[tienda(),...pts], nom=['Líder',...dirs];
+    if(v){ all.push(tienda()); nom.push('Líder'); }
+    const legs=await ruta(all);
+    tramos=legs.map((km,i)=>({de:nom[i],a:nom[i+1],km}));
+    kmManual=false; msg(''); mostrar();
+  }catch(e){ msg((e.message||'Sin conexión.')+' Puedes escribir los km a mano.',true); }
+};
+
+function mostrar(){
+  const kmAuto=tramos.reduce((a,t)=>a+t.km,0);
+  if(!kmManual) $('km').value=tramos.length?kmAuto.toFixed(1):'';
+  const km=+$('km').value||0; let tot=0, d='';
+  peds.forEach((p,i)=>{ const s=+p.s||0;
+    if(p.a){ d+=`<div><span>Pedido ${i+1}: ya armado</span><span>$0</span></div>`; return; }
+    const b=base(s); tot+=b+s*SKU; d+=`<div><span>Pedido ${i+1}: base ${clp(b)} + ${s} SKU × $61</span><span>${clp(b+s*SKU)}</span></div>`; });
+  if(tramos.length&&!kmManual) tramos.forEach(t=>d+=`<div><span>🚗 ${esc(t.de)} → ${esc(t.a)} · ${t.km.toFixed(1)} km</span><span>${clp(t.km*KM)}</span></div>`);
+  else if(km) d+=`<div><span>🚗 ${km} km × $246</span><span>${clp(km*KM)}</span></div>`;
+  tot+=km*KM;
+  $('total').textContent=clp(tot); $('liq').textContent=clp(tot*(1-ret())); $('det').innerHTML=d;
+  return {skus:peds.map(p=>+p.s||0),arm:peds.map(p=>p.a),km:+km.toFixed(1),tot,dir:peds.map(p=>p.d.trim()).filter(Boolean).join(' / ')};
+}
+window.mostrar=mostrar;
+
+// --- Historial ---
+const fmt=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const parse=f=>{const[y,m,d]=f.split('-').map(Number);return new Date(y,m-1,d);};
+const hoy=()=>fmt(new Date());
+const diaSel=()=>$('dia').value||hoy();
+const load=()=>ls.get('viajes',[]);
+window.guardar=()=>{ const r=mostrar(); if(!r.tot) return;
+  const v=load(); v.push({...r,f:hoy(),h:new Date().toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})}); ls.set('viajes',v);
+  peds=[{s:'',a:false,d:''}]; tramos=[]; kmManual=false; $('dia').value=hoy(); render(); hist(); };
+let conf=false;
+window.borrarDia=()=>{ const b=$('borrar'); if(!conf){conf=true;b.textContent='Toca otra vez para confirmar';setTimeout(()=>{conf=false;b.textContent='Borrar viajes de este día';},3000);return;}
+  conf=false; b.textContent='Borrar viajes de este día'; ls.set('viajes',load().filter(v=>v.f!=diaSel())); hist(); };
+
+// Feriados de Chile (aprox.) para el 5º día hábil
+const FER=['01-01','05-01','05-21','06-29','07-16','08-15','09-18','09-19','10-12','10-31','11-01','12-08','12-25','2026-04-03','2026-06-21','2027-03-26','2027-06-21'];
+const habil=d=>{const w=d.getDay(),f=fmt(d);return w>0&&w<6&&!FER.includes(f.slice(5))&&!FER.includes(f);};
+function quintoHabil(y,m){const d=new Date(y,m,1);let n=0;for(;;){if(habil(d)&&++n==5)return d;d.setDate(d.getDate()+1);}}
+function fechaPago(f){ const d=parse(f), w=d.getDay();
+  if(w==6||w==0){ const x=new Date(d); x.setDate(d.getDate()+(w==6?4:3)); return {d:x,t:'fin de semana'}; }
+  return {d:quintoHabil(d.getFullYear(),d.getMonth()+1),t:'días de semana de '+d.toLocaleDateString('es-CL',{month:'long'})}; }
+
+function hist(){
+  const all=load(), r=ret(), v=all.filter(x=>x.f==diaSel()), t=v.reduce((a,x)=>a+x.tot,0);
+  $('diaTot').textContent=clp(t)+' bruto'; $('diaRes').textContent=`${v.length} viajes · ${clp(t*(1-r))} líquido`;
+  $('hist').innerHTML=v.map(x=>`<div><span>${x.h} · ${x.skus.map((k,i)=>x.arm&&x.arm[i]?'armado':k).join('+')} SKU · ${x.km} km${x.dir?' · '+esc(x.dir):''}</span><b>${clp(x.tot)}</b></div>`).reverse().join('')||'<div><span>Sin viajes este día</span></div>';
+  const s=parse(diaSel()), lun=new Date(s); lun.setDate(s.getDate()-((s.getDay()+6)%7));
+  const N=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']; let T=0,V=0,rows='';
+  for(let i=0;i<7;i++){ const x=new Date(lun); x.setDate(lun.getDate()+i); const f=fmt(x), vv=all.filter(z=>z.f==f), tt=vv.reduce((a,z)=>a+z.tot,0); T+=tt; V+=vv.length;
+    rows+=`<div${f==diaSel()?' style="color:var(--o)"':''}><span>${N[i]} ${x.getDate()}/${x.getMonth()+1} · ${vv.length} viajes</span><b>${clp(tt)}</b></div>`; }
+  const dom=new Date(lun); dom.setDate(lun.getDate()+6);
+  $('semRango').textContent=`${lun.getDate()}/${lun.getMonth()+1} al ${dom.getDate()}/${dom.getMonth()+1}`;
+  $('semTot').textContent=clp(T)+' bruto'; $('semRes').textContent=`${V} viajes · ${clp(T*(1-r))} líquido`; $('sem').innerHTML=rows;
+  const g={}; all.forEach(x=>{const p=fechaPago(x.f),k=fmt(p.d)+p.t;(g[k]=g[k]||{d:p.d,t:p.t,m:0}).m+=x.tot;});
+  const fut=Object.values(g).filter(p=>fmt(p.d)>=hoy()).sort((a,b)=>a.d-b.d);
+  $('pagos').innerHTML=fut.map(p=>`<div><span>${p.d.toLocaleDateString('es-CL',{weekday:'long',day:'numeric',month:'short'})} · ${p.t}</span><b>${clp(p.m*(1-r))}</b></div>`).join('')||'<div><span>Aún no hay pagos pendientes. Guarda tus viajes y aparecen aquí.</span></div>';
+}
+
+const tiendaTxt=()=>$('tiendaInfo').textContent=ls.get('tiendaGPS',false)?' Ubicación exacta guardada ✅':' Ahora se usa una ubicación aproximada: guárdala exacta una vez estando ahí.';
+window.guardarTienda=()=>{ if(!navigator.geolocation) return $('tiendaInfo').textContent=' GPS no disponible.';
+  navigator.geolocation.getCurrentPosition(p=>{ls.set('tienda',{lat:p.coords.latitude,lon:p.coords.longitude});ls.set('tiendaGPS',true);tiendaTxt();},
+    e=>$('tiendaInfo').textContent=' No se pudo usar el GPS: '+e.message,{enableHighAccuracy:true}); };
+
+$('dia').value=hoy(); tiendaTxt(); render(); hist();
+}
+</script>
+</body>
+</html>
